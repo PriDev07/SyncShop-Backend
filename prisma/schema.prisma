@@ -1,0 +1,93 @@
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum SessionStatus {
+  ACTIVE
+  LOCKED
+  COMPLETED
+  EXPIRED
+}
+
+enum OrderType {
+  SOLO
+  GROUP
+}
+
+enum OrderStatus {
+  PLACED
+}
+
+model Session {
+  id          String        @id @default(uuid())
+  joinCode    String        @unique // 6-char alphanumeric
+  hostId      String // participantId of host
+  status      SessionStatus
+  createdAt   DateTime      @default(now())
+  expiresAt   DateTime
+  participants Participant[]
+  cartItems   CartItem[]
+  orders      Order[]
+}
+
+model Participant {
+  id          String    @id @default(uuid())
+  sessionId   String
+  displayName String
+  isHost      Boolean   @default(false)
+  isReady     Boolean   @default(false)
+  isConnected Boolean   @default(true)
+  joinedAt    DateTime  @default(now())
+  session     Session   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  cartItems   CartItem[]
+}
+
+model Product {
+  id          String      @id @default(uuid())
+  name        String
+  price       Decimal
+  totalStock  Int // absolute stock
+  imageUrl    String?
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+}
+
+model CartItem {
+  id            String      @id @default(uuid())
+  sessionId     String
+  participantId String
+  productId     String
+  quantity      Int
+  addedByName   String // denormalized for fast attribution display
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  session       Session     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  participant   Participant @relation(fields: [participantId], references: [id], onDelete: Cascade)
+  product       Product     @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
+
+model Order {
+  id         String      @id @default(uuid())
+  sessionId  String? // null for solo orders
+  type       OrderType // SOLO | GROUP
+  status     OrderStatus // PLACED
+  placedAt   DateTime    @default(now())
+  session    Session?    @relation(fields: [sessionId], references: [id], onDelete: SetNull)
+  orderItems OrderItem[]
+}
+
+model OrderItem {
+  id           String  @id @default(uuid())
+  orderId      String
+  productId    String
+  quantity     Int
+  priceAtOrder Decimal
+  addedByName  String? // attribution, relevant for group orders
+  order        Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product      Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+}
