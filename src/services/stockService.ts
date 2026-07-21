@@ -62,10 +62,8 @@ export async function verifyAndMutateCart(
   isRelative: boolean = false
 ) {
   return await prisma.$transaction(async (tx) => {
-    // 1. Acquire exclusive lock on the product row
     await tx.$executeRaw`SELECT id FROM "Product" WHERE id = ${productId} FOR UPDATE`;
 
-    // 2. Fetch the session status
     const session = await tx.session.findUnique({
       where: { id: sessionId }
     });
@@ -78,7 +76,6 @@ export async function verifyAndMutateCart(
       throw new Error('SESSION_LOCKED_OR_COMPLETED');
     }
 
-    // 3. Find existing cart item for this participant & product in this session
     const existingItem = await tx.cartItem.findFirst({
       where: {
         sessionId,
@@ -98,7 +95,6 @@ export async function verifyAndMutateCart(
 
     const change = targetQuantity - oldQty;
 
-    // 4. Verify stock if quantity is increasing
     if (change > 0) {
       const availableStock = await getAvailableStock(productId, tx);
       if (availableStock < change) {
@@ -106,7 +102,6 @@ export async function verifyAndMutateCart(
       }
     }
 
-    // 5. Apply mutation
     if (targetQuantity <= 0) {
       if (existingItem) {
         await tx.cartItem.delete({
@@ -132,13 +127,11 @@ export async function verifyAndMutateCart(
       }
     }
 
-    // 6. Fetch updated cart items for the session
     const cartItems = await tx.cartItem.findMany({
       where: { sessionId },
       orderBy: { createdAt: 'asc' }
     });
 
-    // 7. Generate updated stock snapshot
     const stockSnapshot = await getStockSnapshot(tx);
 
     return { cartItems, stockSnapshot };

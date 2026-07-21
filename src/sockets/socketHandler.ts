@@ -258,7 +258,6 @@ export function registerSocketHandlers(io: Server) {
 
       try {
         const orderResult = await prisma.$transaction(async (tx) => {
-          // 1. Lock the session row to serialize concurrent order placements
           await tx.$executeRaw`SELECT id FROM "Session" WHERE id = ${sessionId} FOR UPDATE`;
 
           const session = await tx.session.findUnique({
@@ -274,12 +273,10 @@ export function registerSocketHandlers(io: Server) {
             throw new Error('SESSION_NOT_ACTIVE');
           }
 
-          // Host Gate
           if (session.hostId !== participantId) {
             throw new Error('FORBIDDEN');
           }
 
-          // Ready Gate
           const unreadyParticipants = session.participants.filter(p => !p.isReady);
           if (unreadyParticipants.length > 0) {
             const names = unreadyParticipants.map(p => p.displayName).join(', ');
@@ -295,15 +292,12 @@ export function registerSocketHandlers(io: Server) {
             throw new Error('EMPTY_CART');
           }
 
-          // Sort items to prevent deadlocks
           const sortedItems = [...cartItems].sort((a, b) => a.productId.localeCompare(b.productId));
 
-          // Lock product rows
           for (const item of sortedItems) {
             await tx.$executeRaw`SELECT id FROM "Product" WHERE id = ${item.productId} FOR UPDATE`;
           }
 
-          // Verify stock again
           for (const item of cartItems) {
             const product = await tx.product.findUnique({
               where: { id: item.productId }
@@ -316,7 +310,6 @@ export function registerSocketHandlers(io: Server) {
             }
           }
 
-          // Create the Order
           const order = await tx.order.create({
             data: {
               sessionId,
@@ -325,7 +318,6 @@ export function registerSocketHandlers(io: Server) {
             }
           });
 
-          // Create OrderItems and Decrement totalStock
           for (const item of cartItems) {
             await tx.orderItem.create({
               data: {
@@ -347,12 +339,10 @@ export function registerSocketHandlers(io: Server) {
             });
           }
 
-          // Clear all CartItems of the session (releases reservations)
           await tx.cartItem.deleteMany({
             where: { sessionId }
           });
 
-          // Set Session Status to COMPLETED
           await tx.session.update({
             where: { id: sessionId },
             data: { status: 'COMPLETED' }

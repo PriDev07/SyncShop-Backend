@@ -23,17 +23,14 @@ router.post('/solo', async (req: Request, res: Response): Promise<void> => {
 
   try {
     const result = await prisma.$transaction(async (tx) => {
-      // 1. Sort item productIds to lock them in a deterministic order and prevent database deadlocks
       const sortedItems = [...items].sort((a, b) => a.productId.localeCompare(b.productId));
 
-      // 2. Lock all relevant product rows
       for (const item of sortedItems) {
         await tx.$executeRaw`SELECT id FROM "Product" WHERE id = ${item.productId} FOR UPDATE`;
       }
 
       const orderItemsToCreate = [];
 
-      // 3. Verify stock and prepare order item records
       for (const item of items) {
         const product = await tx.product.findUnique({
           where: { id: item.productId }
@@ -55,7 +52,6 @@ router.post('/solo', async (req: Request, res: Response): Promise<void> => {
         });
       }
 
-      // 4. Create the Order
       const order = await tx.order.create({
         data: {
           type: 'SOLO',
@@ -63,7 +59,6 @@ router.post('/solo', async (req: Request, res: Response): Promise<void> => {
         }
       });
 
-      // 5. Create OrderItems & Decrement Product totalStock
       for (const orderItem of orderItemsToCreate) {
         await tx.orderItem.create({
           data: {
